@@ -1,306 +1,159 @@
+// Command moonwalk lists the files in every directory from the working
+// directory (or -path) up to the filesystem root, with filtering, content
+// search, summaries, JSON/CSV output and an interactive TUI.
 package main
 
 import (
-	"bufio"
-	"encoding/csv"
-	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
-	"log"
+	"io"
 	"os"
-	"path/filepath"
+	"runtime/debug"
 	"strings"
-	"time"
 
-	slide "github.com/tmickleydoyle/moonwalk/slide"
-	"github.com/fatih/color"
+	"github.com/mattn/go-isatty"
+
+	"github.com/tmickleydoyle/moonwalk/internal/scan"
 )
 
-var (
-	dir        string
-	path       string
-	extension  string
-	search     string
-	format     string
-	showSize   bool
-	summary    bool
-	maxDepth   int
+// version is set at build time with -ldflags "-X main.version=...".
+var version = ""
+
+// maxWarnings is how many unreadable paths are listed on stderr.
+const maxWarnings = 10
+
+type config struct {
+	path        string
+	extension   string
+	search      string
+	format      string
+	showSize    bool
+	summary     bool
+	maxDepth    int
 	interactive bool
-)
-
-// FileInfo holds information about a file for output formatting
-type FileInfo struct {
-	Path      string    `json:"path"`
-	Type      string    `json:"type"`
-	Size      int64     `json:"size,omitempty"`
-	ModTime   time.Time `json:"modified_time,omitempty"`
-	Depth     int       `json:"depth"`
-	SearchHit bool      `json:"search_hit,omitempty"`
-	Matches   []string  `json:"matches,omitempty"`
 }
 
-// Statistics holds summary information about the walk
-type Statistics struct {
-	TotalFiles      int     `json:"total_files"`
-	TotalDirs       int     `json:"total_directories"`
-	TotalSize       int64   `json:"total_size_bytes"`
-	AverageFileSize int64   `json:"average_file_size_bytes"`
-	LargestFile     string  `json:"largest_file"`
-	LargestFileSize int64   `json:"largest_file_size_bytes"`
-	ExtensionCount  map[string]int `json:"extension_count"`
-	SearchMatches   int     `json:"search_matches"`
+func (c config) options() scan.Options {
+	return scan.Options{Extension: c.extension, MaxDepth: c.maxDepth, Search: c.search}
 }
 
 func main() {
-	flag.StringVar(&dir, "path", "", "starting point directory")
-	flag.StringVar(&extension, "ext", "", "filter files by extension (e.g., .go, .txt)")
-	flag.StringVar(&search, "search", "", "search for text within files")
-	flag.StringVar(&format, "format", "text", "output format (text, json, csv)")
-	flag.BoolVar(&showSize, "size", false, "show file sizes")
-	flag.BoolVar(&summary, "summary", false, "show summary statistics")
-	flag.IntVar(&maxDepth, "depth", -1, "maximum directory depth (-1 for unlimited)")
-	flag.BoolVar(&interactive, "tui", false, "run in interactive TUI mode")
-	flag.Parse()
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+}
 
-	if dir != "" {
-		path = dir
-	} else {
-		path, _ = os.Getwd()
+func run(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("moonwalk", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+
+	var c config
+	var showVersion bool
+	fs.StringVar(&c.path, "path", "", "directory to start from (default: current directory; may also be the first argument)")
+	fs.StringVar(&c.extension, "ext", "", "only list files with this extension, e.g. .go or tar.gz")
+	fs.StringVar(&c.search, "search", "", "only list files containing this text, with matching lines")
+	fs.StringVar(&c.format, "format", "text", "output format: text, json or csv")
+	fs.BoolVar(&c.showSize, "size", false, "show file sizes")
+	fs.BoolVar(&c.summary, "summary", false, "show summary statistics instead of the listing")
+	fs.IntVar(&c.maxDepth, "depth", -1, "how many parent directories to visit (0 = start directory only, -1 = all)")
+	fs.BoolVar(&c.interactive, "tui", false, "browse the results in an interactive terminal UI")
+	fs.BoolVar(&showVersion, "version", false, "print version and exit")
+	fs.Usage = func() {
+		fmt.Fprint(fs.Output(), "Usage: moonwalk [flags] [path]\n\nList the files in every directory from path (default: the current directory)\nup to the filesystem root.\n\nFlags:\n")
+		fs.PrintDefaults()
 	}
 
-	// Add a dot to extension if needed and not empty
-	if extension != "" && !strings.HasPrefix(extension, ".") {
-		extension = "." + extension
-	}
-
-	// Run TUI mode if requested
-	if interactive {
-		if err := runTUI(); err != nil {
-			log.Println("TUI error:", err)
-			os.Exit(1)
+	// Parse flags on both sides of the path: "moonwalk ~/src -depth 2".
+	var positional []string
+	for {
+		if err := fs.Parse(args); err != nil {
+			if errors.Is(err, flag.ErrHelp) {
+				return 0
+			}
+			return 2
 		}
-		return
+		if fs.NArg() == 0 {
+			break
+		}
+		positional = append(positional, fs.Arg(0))
+		args = fs.Args()[1:]
+	}
+	if showVersion {
+		fmt.Fprintln(stdout, "moonwalk", resolveVersion())
+		return 0
+	}
+	if err := c.resolve(positional); err != nil {
+		fmt.Fprintf(stderr, "moonwalk: %v\n\n", err)
+		fs.Usage()
+		return 2
 	}
 
-	// Create slices to store files and directories
-	var files []FileInfo
-	stats := Statistics{
-		ExtensionCount: make(map[string]int),
+	if c.interactive {
+		if f, ok := stdout.(*os.File); !ok || !isatty.IsTerminal(f.Fd()) && !isatty.IsCygwinTerminal(f.Fd()) {
+			fmt.Fprintln(stderr, "moonwalk: -tui needs an interactive terminal")
+			return 1
+		}
+		if err := runTUI(c); err != nil {
+			fmt.Fprintf(stderr, "moonwalk: %v\n", err)
+			return 1
+		}
+		return 0
 	}
 
-	err := slide.Slide(path, func(path string, info os.FileInfo, depth int, err error) error {
+	res, err := scan.Scan(c.path, c.options())
+	if err != nil {
+		fmt.Fprintf(stderr, "moonwalk: %v\n", err)
+		return 1
+	}
+	if err := write(stdout, c, res); err != nil {
+		fmt.Fprintf(stderr, "moonwalk: %v\n", err)
+		return 1
+	}
+	reportWarnings(stderr, res.Warnings)
+	return 0
+}
+
+// resolve fills defaults and rejects invalid flag combinations.
+func (c *config) resolve(rest []string) error {
+	if len(rest) > 0 {
+		if c.path != "" || len(rest) > 1 {
+			return fmt.Errorf("unexpected arguments: %s", strings.Join(rest, " "))
+		}
+		c.path = rest[0]
+	}
+	if c.path == "" {
+		wd, err := os.Getwd()
 		if err != nil {
-			fmt.Printf("prevent panic by handling failure accessing a path %q: %v\n", path, err)
 			return err
 		}
-
-		// Create file info object
-		fileInfo := FileInfo{
-			Path:    path,
-			Depth:   depth,
-			ModTime: info.ModTime(),
-		}
-
-		if info.IsDir() {
-			fileInfo.Type = "directory"
-			stats.TotalDirs++
-		} else {
-			fileInfo.Type = "file"
-			fileInfo.Size = info.Size()
-			stats.TotalFiles++
-			stats.TotalSize += info.Size()
-
-			// Update largest file stats
-			if info.Size() > stats.LargestFileSize {
-				stats.LargestFile = path
-				stats.LargestFileSize = info.Size()
-			}
-
-			// Count file extensions
-			ext := strings.ToLower(strings.TrimPrefix(filepath.Ext(path), "."))
-			if ext != "" {
-				stats.ExtensionCount[ext]++
-			}
-
-			// Search within files if requested
-			if search != "" && !info.IsDir() {
-				content, err := os.ReadFile(path)
-				if err == nil {
-					if strings.Contains(string(content), search) {
-						fileInfo.SearchHit = true
-						stats.SearchMatches++
-
-						// Find matching lines for context
-						matches := []string{}
-						scanner := bufio.NewScanner(strings.NewReader(string(content)))
-						lineNum := 0
-						for scanner.Scan() {
-							lineNum++
-							line := scanner.Text()
-							if strings.Contains(line, search) {
-								matches = append(matches, fmt.Sprintf("Line %d: %s", lineNum, line))
-								if len(matches) >= 5 { // Limit to 5 matches per file
-									break
-								}
-							}
-						}
-						fileInfo.Matches = matches
-					}
-				}
-			}
-		}
-
-		// Add to our results array
-		files = append(files, fileInfo)
-
-		return nil
-	}, extension, maxDepth)
-
-	if err != nil {
-		log.Println(err)
-		return
+		c.path = wd
 	}
-
-	// Calculate average file size if there are files
-	if stats.TotalFiles > 0 {
-		stats.AverageFileSize = stats.TotalSize / int64(stats.TotalFiles)
+	switch {
+	case c.format != "text" && c.format != "json" && c.format != "csv":
+		return fmt.Errorf("unknown -format %q (want text, json or csv)", c.format)
+	case c.summary && c.format == "csv":
+		return errors.New("-summary is not available with -format csv")
+	case c.interactive && (c.summary || c.format != "text"):
+		return errors.New("-tui can't be combined with -summary or -format")
 	}
+	return nil
+}
 
-	// Output based on format
-	switch format {
-	case "json":
-		outputJSON(files, stats)
-	case "csv":
-		outputCSV(files)
-	default:
-		outputText(files, stats)
+func reportWarnings(w io.Writer, warnings []error) {
+	for i, err := range warnings {
+		if i == maxWarnings {
+			fmt.Fprintf(w, "moonwalk: warning: %d more paths could not be read\n", len(warnings)-maxWarnings)
+			return
+		}
+		fmt.Fprintf(w, "moonwalk: warning: %s\n", sanitize(err.Error()))
 	}
 }
 
-func outputJSON(files []FileInfo, stats Statistics) {
-	var result interface{}
-
-	if summary {
-		result = stats
-	} else {
-		result = files
+func resolveVersion() string {
+	if version != "" {
+		return version
 	}
-
-	jsonData, err := json.MarshalIndent(result, "", "  ")
-	if err != nil {
-		log.Println("Error formatting JSON:", err)
-		return
+	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
+		return info.Main.Version
 	}
-	fmt.Println(string(jsonData))
-}
-
-func outputCSV(files []FileInfo) {
-	writer := csv.NewWriter(os.Stdout)
-	defer writer.Flush()
-
-	// Write header
-	header := []string{"Path", "Type", "Depth"}
-	if showSize {
-		header = append(header, "Size")
-	}
-	if search != "" {
-		header = append(header, "SearchMatch")
-	}
-	writer.Write(header)
-
-	// Write data
-	for _, file := range files {
-		// Skip directories if we're only showing search results
-		if search != "" && file.Type == "directory" {
-			continue
-		}
-		
-		// Skip non-matches if we're searching
-		if search != "" && !file.SearchHit {
-			continue
-		}
-
-		row := []string{file.Path, file.Type, fmt.Sprintf("%d", file.Depth)}
-		if showSize {
-			row = append(row, fmt.Sprintf("%d", file.Size))
-		}
-		if search != "" {
-			if file.SearchHit {
-				row = append(row, "true")
-			} else {
-				row = append(row, "false")
-			}
-		}
-		writer.Write(row)
-	}
-}
-
-func outputText(files []FileInfo, stats Statistics) {
-	// Print summary if requested
-	if summary {
-		fmt.Printf("\nSummary:\n")
-		fmt.Printf("Total Files: %d\n", stats.TotalFiles)
-		fmt.Printf("Total Directories: %d\n", stats.TotalDirs)
-		fmt.Printf("Total Size: %s\n", formatSize(stats.TotalSize))
-		fmt.Printf("Average File Size: %s\n", formatSize(stats.AverageFileSize))
-		fmt.Printf("Largest File: %s (%s)\n", stats.LargestFile, formatSize(stats.LargestFileSize))
-		
-		// Print extension counts
-		fmt.Println("\nFile Extensions:")
-		for ext, count := range stats.ExtensionCount {
-			fmt.Printf(".%s: %d files\n", ext, count)
-		}
-		
-		if search != "" {
-			fmt.Printf("\nSearch Results:\n")
-			fmt.Printf("Found \"%s\" in %d files\n", search, stats.SearchMatches)
-		}
-		return
-	}
-
-	// Print files
-	for _, file := range files {
-		// Skip directories if we're only showing search results
-		if search != "" && file.Type == "directory" {
-			continue
-		}
-		
-		// Skip non-matches if we're searching
-		if search != "" && !file.SearchHit {
-			continue
-		}
-
-		// Display with colors based on type
-		if file.Type == "directory" {
-			color.Cyan("[Directory] %s", file.Path)
-		} else {
-			output := fmt.Sprintf("[File] %s", file.Path)
-			if showSize {
-				output += fmt.Sprintf(" (%s)", formatSize(file.Size))
-			}
-			color.Green(output)
-
-			// Show matches if this is a search hit
-			if file.SearchHit {
-				color.Yellow("   Matches for \"%s\":", search)
-				for _, match := range file.Matches {
-					color.Yellow("   - %s", match)
-				}
-			}
-		}
-	}
-}
-
-// formatSize formats a size in bytes to a human-readable string
-func formatSize(size int64) string {
-	const unit = 1024
-	if size < unit {
-		return fmt.Sprintf("%d B", size)
-	}
-	div, exp := int64(unit), 0
-	for n := size / unit; n >= unit; n /= unit {
-		div *= unit
-		exp++
-	}
-	return fmt.Sprintf("%.1f %cB", float64(size)/float64(div), "KMGTPE"[exp])
+	return "dev"
 }

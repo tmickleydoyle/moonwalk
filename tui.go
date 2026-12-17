@@ -2,441 +2,309 @@ package main
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
-	slide "github.com/tmickleydoyle/moonwalk/slide"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/tmickleydoyle/moonwalk/internal/scan"
+)
+
+// maxIndent caps depth indentation so far-up ancestors stay readable.
+const maxIndent = 10
+
+var (
+	titleStyle    = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#FAFAFA")).Background(lipgloss.Color("#7D56F4")).Padding(0, 1)
+	searchStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("#FAFAFA")).Background(lipgloss.Color("#FF5F87")).Padding(0, 1)
+	fileStyle     = lipgloss.NewStyle().Foreground(lipgloss.Color("#04B575"))
+	dirStyle      = lipgloss.NewStyle().Foreground(lipgloss.Color("#7D56F4")).Bold(true)
+	selectedStyle = lipgloss.NewStyle().Background(lipgloss.Color("#874BFD")).Foreground(lipgloss.Color("#FAFAFA"))
+	helpStyle     = lipgloss.NewStyle().Foreground(lipgloss.Color("#626262"))
+	errorStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("#FF5F87")).Bold(true)
 )
 
 type tuiModel struct {
-	files          []FileInfo
-	stats          Statistics
-	cursor         int
-	viewport       int
-	height         int
-	width          int
-	loading        bool
-	done           bool
-	showDetails    bool
-	searchMode     bool
-	searchQuery    string
-	filtered       []FileInfo
-	showPath       bool
-	showHelp       bool
-	lastScanPath   string
-	errorMsg       string
+	cfg config
+
+	gen     int // incremented per scan so stale results are dropped
+	loading bool
+	err     error
+	res     scan.Result
+	visible []scan.Entry
+
+	cursor, offset int
+	width, height  int
+
+	showDetails bool
+	showPath    bool
+	showHelp    bool
+	searching   bool
+	query       []rune
 }
 
-type scanCompleteMsg struct {
-	files []FileInfo
-	stats Statistics
+type scanDoneMsg struct {
+	gen int
+	res scan.Result
+	err error
 }
 
-type scanProgressMsg struct {
-	path string
+func newTUIModel(c config) tuiModel {
+	return tuiModel{cfg: c, loading: true, showPath: true}
 }
 
-var (
-	titleStyle = lipgloss.NewStyle().
-			Bold(true).
-			Foreground(lipgloss.Color("#FAFAFA")).
-			Background(lipgloss.Color("#7D56F4")).
-			Padding(0, 1)
-
-	statusStyle = lipgloss.NewStyle().
-			Foreground(lipgloss.Color("#FAFAFA")).
-			Background(lipgloss.Color("#FF5F87")).
-			Padding(0, 1)
-
-	fileStyle = lipgloss.NewStyle().
-			Foreground(lipgloss.Color("#04B575"))
-
-	dirStyle = lipgloss.NewStyle().
-			Foreground(lipgloss.Color("#7D56F4")).
-			Bold(true)
-
-	selectedStyle = lipgloss.NewStyle().
-			Background(lipgloss.Color("#874BFD")).
-			Foreground(lipgloss.Color("#FAFAFA"))
-
-	helpStyle = lipgloss.NewStyle().
-			Foreground(lipgloss.Color("#626262"))
-
-	searchStyle = lipgloss.NewStyle().
-			Foreground(lipgloss.Color("#FAFAFA")).
-			Background(lipgloss.Color("#FF5F87")).
-			Padding(0, 1)
-)
-
-func initialTUIModel() tuiModel {
-	return tuiModel{
-		files:        []FileInfo{},
-		stats:        Statistics{ExtensionCount: make(map[string]int)},
-		loading:      true,
-		filtered:     []FileInfo{},
-		showPath:     true,
-		showHelp:     false,
-		lastScanPath: path,
-	}
+func runTUI(c config) error {
+	_, err := tea.NewProgram(newTUIModel(c), tea.WithAltScreen()).Run()
+	return err
 }
 
-func (m tuiModel) Init() tea.Cmd {
-	return tea.Batch(
-		scanFiles(),
-		tea.EnterAltScreen,
-	)
-}
+func (m tuiModel) Init() tea.Cmd { return m.scanCmd() }
 
-func scanFiles() tea.Cmd {
+func (m tuiModel) scanCmd() tea.Cmd {
+	gen, path, opts := m.gen, m.cfg.path, m.cfg.options()
 	return func() tea.Msg {
-		var files []FileInfo
-		stats := Statistics{
-			ExtensionCount: make(map[string]int),
-		}
-
-		err := slide.Slide(path, func(filePath string, info os.FileInfo, depth int, err error) error {
-			if err != nil {
-				return err
-			}
-
-			fileInfo := FileInfo{
-				Path:    filePath,
-				Depth:   depth,
-				ModTime: info.ModTime(),
-			}
-
-			if info.IsDir() {
-				fileInfo.Type = "directory"
-				stats.TotalDirs++
-			} else {
-				fileInfo.Type = "file"
-				fileInfo.Size = info.Size()
-				stats.TotalFiles++
-				stats.TotalSize += info.Size()
-
-				if info.Size() > stats.LargestFileSize {
-					stats.LargestFile = filePath
-					stats.LargestFileSize = info.Size()
-				}
-
-				ext := strings.ToLower(strings.TrimPrefix(filepath.Ext(filePath), "."))
-				if ext != "" {
-					stats.ExtensionCount[ext]++
-				}
-
-				if search != "" {
-					content, err := os.ReadFile(filePath)
-					if err == nil && strings.Contains(string(content), search) {
-						fileInfo.SearchHit = true
-						stats.SearchMatches++
-					}
-				}
-			}
-
-			files = append(files, fileInfo)
-			return nil
-		}, extension, maxDepth)
-
-		if err != nil {
-			return tea.Quit
-		}
-
-		if stats.TotalFiles > 0 {
-			stats.AverageFileSize = stats.TotalSize / int64(stats.TotalFiles)
-		}
-
-		return scanCompleteMsg{files: files, stats: stats}
+		res, err := scan.Scan(path, opts)
+		return scanDoneMsg{gen: gen, res: res, err: err}
 	}
 }
 
 func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		m.height = msg.Height
-		m.width = msg.Width
-		return m, nil
-
-	case scanCompleteMsg:
-		m.files = msg.files
-		m.stats = msg.stats
-		m.loading = false
-		m.filtered = m.getFilteredFiles()
-		return m, nil
-
-	case tea.KeyMsg:
-		if m.searchMode {
-			switch msg.String() {
-			case "enter":
-				m.searchMode = false
-				m.filtered = m.getFilteredFiles()
-				m.cursor = 0
-				m.viewport = 0
-			case "esc":
-				m.searchMode = false
-				m.searchQuery = ""
-				m.filtered = m.getFilteredFiles()
-				m.cursor = 0
-				m.viewport = 0
-			case "backspace":
-				if len(m.searchQuery) > 0 {
-					m.searchQuery = m.searchQuery[:len(m.searchQuery)-1]
-				}
-			default:
-				if len(msg.String()) == 1 {
-					m.searchQuery += msg.String()
-				}
-			}
+		m.width, m.height = msg.Width, msg.Height
+	case scanDoneMsg:
+		if msg.gen != m.gen {
 			return m, nil
 		}
-
-		switch msg.String() {
-		case "q", "ctrl+c":
+		m.loading, m.res, m.err = false, msg.res, msg.err
+		m.refilter()
+	case tea.KeyMsg:
+		if msg.Type == tea.KeyCtrlC {
 			return m, tea.Quit
-
+		}
+		if m.searching {
+			m.updateSearch(msg)
+			break
+		}
+		switch msg.String() {
+		case "q":
+			return m, tea.Quit
 		case "up", "k":
-			if m.cursor > 0 {
-				m.cursor--
-				if m.cursor < m.viewport {
-					m.viewport = m.cursor
-				}
-			}
-
+			m.cursor--
 		case "down", "j":
-			maxItems := len(m.filtered) - 1
-			if m.cursor < maxItems {
-				m.cursor++
-				visibleItems := m.height - 6
-				if m.cursor >= m.viewport+visibleItems {
-					m.viewport = m.cursor - visibleItems + 1
-				}
-			}
-
+			m.cursor++
+		case "pgup":
+			m.cursor -= m.listRows()
+		case "pgdown":
+			m.cursor += m.listRows()
 		case "home", "g":
 			m.cursor = 0
-			m.viewport = 0
-
 		case "end", "G":
-			m.cursor = len(m.filtered) - 1
-			visibleItems := m.height - 6
-			if len(m.filtered) > visibleItems {
-				m.viewport = len(m.filtered) - visibleItems
-			}
-
+			m.cursor = len(m.visible) - 1
 		case "d":
 			m.showDetails = !m.showDetails
-
 		case "p":
 			m.showPath = !m.showPath
-
 		case "h", "?":
 			m.showHelp = !m.showHelp
-
 		case "/":
-			m.searchMode = true
-			m.searchQuery = ""
-
+			m.searching = true
 		case "r":
-			m.loading = true
-			m.files = []FileInfo{}
-			m.filtered = []FileInfo{}
-			return m, scanFiles()
+			m.gen++
+			m.loading, m.err = true, nil
+			return m, m.scanCmd()
 		}
 	}
-
+	m.clamp()
 	return m, nil
 }
 
-func (m tuiModel) getFilteredFiles() []FileInfo {
-	if m.searchQuery == "" && search == "" {
-		return m.files
-	}
-
-	var filtered []FileInfo
-	query := strings.ToLower(m.searchQuery)
-
-	for _, file := range m.files {
-		if search != "" && !file.SearchHit {
-			continue
+func (m *tuiModel) updateSearch(msg tea.KeyMsg) {
+	switch msg.Type {
+	case tea.KeyEnter:
+		m.searching = false
+		return
+	case tea.KeyEsc:
+		m.searching, m.query = false, nil
+	case tea.KeyBackspace:
+		if len(m.query) > 0 {
+			m.query = m.query[:len(m.query)-1]
 		}
-
-		if m.searchQuery != "" {
-			fileName := strings.ToLower(filepath.Base(file.Path))
-			if !strings.Contains(fileName, query) {
-				continue
-			}
-		}
-
-		filtered = append(filtered, file)
+	case tea.KeyRunes, tea.KeySpace:
+		m.query = append(m.query, msg.Runes...)
+	default:
+		return
 	}
+	m.refilter()
+}
 
-	return filtered
+// refilter applies the -search flag and the live name filter, and resets
+// the cursor.
+func (m *tuiModel) refilter() {
+	q := strings.ToLower(string(m.query))
+	m.visible = m.visible[:0:0]
+	for _, e := range m.res.Hits(m.cfg.search != "") {
+		if q == "" || strings.Contains(strings.ToLower(filepath.Base(e.Path)), q) {
+			m.visible = append(m.visible, e)
+		}
+	}
+	m.cursor, m.offset = 0, 0
+}
+
+// chromeRows is the number of non-list lines View draws; listRows and View
+// must agree on it so the cursor never scrolls off screen.
+func (m tuiModel) chromeRows() int {
+	n := 3 // title, blank line, footer blank line
+	if m.showPath {
+		n++
+	}
+	if m.searching {
+		n += 2
+	}
+	if m.showDetails {
+		n += 2
+	}
+	if m.showHelp {
+		n += 4
+	} else {
+		n++
+	}
+	return n
+}
+
+func (m tuiModel) listRows() int {
+	return max(1, m.height-m.chromeRows())
+}
+
+func (m *tuiModel) clamp() {
+	m.cursor = max(0, min(m.cursor, len(m.visible)-1))
+	rows := m.listRows()
+	if m.cursor < m.offset {
+		m.offset = m.cursor
+	}
+	if m.cursor >= m.offset+rows {
+		m.offset = m.cursor - rows + 1
+	}
+	m.offset = max(0, min(m.offset, len(m.visible)-rows))
 }
 
 func (m tuiModel) View() string {
-	if m.loading {
-		loadingText := fmt.Sprintf("🌙 Scanning files from %s...", m.lastScanPath)
-		return fmt.Sprintf("\n%s\n\n%s\n\n%s",
-			titleStyle.Render("MoonWalk"),
-			loadingText,
-			helpStyle.Render("Press q to quit"))
+	var b strings.Builder
+	title := "MoonWalk"
+	if m.cfg.search != "" {
+		title += fmt.Sprintf(" - files containing %q", sanitize(m.cfg.search))
 	}
-
-	if m.errorMsg != "" {
-		return fmt.Sprintf("\n%s\n\n❌ Error: %s\n\n%s",
-			titleStyle.Render("MoonWalk"),
-			m.errorMsg,
-			helpStyle.Render("Press r to retry or q to quit"))
-	}
-
-	var s strings.Builder
-
-	// Header
-	title := "MoonWalk - Directory Scanner"
-	if search != "" {
-		title += fmt.Sprintf(" (searching: %s)", search)
-	}
-	s.WriteString(titleStyle.Render(title))
-	s.WriteString("\n")
-	
-	// Show current path
+	b.WriteString(m.fit(titleStyle.Render(title)) + "\n")
 	if m.showPath {
-		pathInfo := fmt.Sprintf("📁 %s", m.lastScanPath)
-		s.WriteString(helpStyle.Render(pathInfo))
-		s.WriteString("\n")
+		b.WriteString(m.fit(helpStyle.Render("📁 "+sanitize(m.cfg.path))) + "\n")
 	}
-	s.WriteString("\n")
+	b.WriteString("\n")
 
-	// Search bar
-	if m.searchMode {
-		searchBar := fmt.Sprintf("Search: %s█", m.searchQuery)
-		s.WriteString(searchStyle.Render(searchBar))
-		s.WriteString("\n\n")
+	switch {
+	case m.loading:
+		b.WriteString("🌙 Walking to the root...\n\n" + helpStyle.Render("q: quit"))
+		return b.String()
+	case m.err != nil:
+		b.WriteString(m.fit(errorStyle.Render("Error: "+sanitize(m.err.Error()))) + "\n\n" + helpStyle.Render("r: retry | q: quit"))
+		return b.String()
 	}
 
-	// Stats
+	if m.searching {
+		b.WriteString(m.fit(searchStyle.Render("Search: "+sanitize(string(m.query))+"█")) + "\n\n")
+	}
 	if m.showDetails {
-		s.WriteString(fmt.Sprintf("Files: %d | Dirs: %d | Size: %s",
-			m.stats.TotalFiles,
-			m.stats.TotalDirs,
-			formatSize(m.stats.TotalSize)))
-		if search != "" {
-			s.WriteString(fmt.Sprintf(" | Matches: %d", m.stats.SearchMatches))
+		st := m.res.Stats
+		line := fmt.Sprintf("Files: %d | Dirs: %d | Size: %s", st.TotalFiles, st.TotalDirs, formatSize(st.TotalSize))
+		if m.cfg.search != "" {
+			line += fmt.Sprintf(" | Matches: %d", st.SearchMatches)
 		}
-		s.WriteString("\n\n")
+		if n := len(m.res.Warnings); n > 0 {
+			line += fmt.Sprintf(" | Unreadable: %d", n)
+		}
+		b.WriteString(m.fit(line) + "\n\n")
 	}
 
-	// File list
-	visibleItems := m.height - 6
-	if m.showDetails {
-		visibleItems -= 2
+	rows := m.listRows()
+	if len(m.visible) == 0 {
+		b.WriteString(m.fit(helpStyle.Render("No matching files")) + "\n")
+		rows--
 	}
-	if m.searchMode {
-		visibleItems -= 2
+	end := min(m.offset+rows, len(m.visible))
+	for i := m.offset; i < end; i++ {
+		b.WriteString(m.renderEntry(m.visible[i], i == m.cursor) + "\n")
 	}
-
-	start := m.viewport
-	end := start + visibleItems
-	if end > len(m.filtered) {
-		end = len(m.filtered)
+	for i := end - m.offset; i < rows; i++ {
+		b.WriteString("\n")
 	}
 
-	for i := start; i < end; i++ {
-		file := m.filtered[i]
-		line := m.renderFileItem(file, i == m.cursor)
-		s.WriteString(line)
-		s.WriteString("\n")
+	b.WriteString("\n")
+	switch {
+	case m.showHelp:
+		b.WriteString(m.fit(helpStyle.Render("Navigation: ↑/↓ or j/k | PgUp/PgDn | g/G: top/bottom")) + "\n")
+		b.WriteString(m.fit(helpStyle.Render("Actions: /: filter by name | d: details | p: path | r: rescan")) + "\n")
+		b.WriteString(m.fit(helpStyle.Render("Other: h/?: toggle help | q: quit")) + "\n")
+		b.WriteString(m.fit(helpStyle.Render(fmt.Sprintf("%d of %d shown", len(m.visible), len(m.res.Entries)))))
+	case m.searching:
+		b.WriteString(m.fit(helpStyle.Render("Type to filter | Enter: keep filter | Esc: clear")))
+	default:
+		b.WriteString(m.fit(helpStyle.Render("↑/↓: move | /: filter | d: details | p: path | r: rescan | h: help | q: quit")))
 	}
-
-	// Footer/Help
-	s.WriteString("\n")
-	if m.showHelp {
-		s.WriteString(helpStyle.Render("=== HELP ==="))
-		s.WriteString("\n")
-		s.WriteString(helpStyle.Render("Navigation: ↑/↓ or j/k | g/G: top/bottom"))
-		s.WriteString("\n")
-		s.WriteString(helpStyle.Render("Actions: /: search | d: details | p: path | r: refresh"))
-		s.WriteString("\n")
-		s.WriteString(helpStyle.Render("Other: h/?: toggle help | q: quit"))
-		s.WriteString("\n")
-	} else if m.searchMode {
-		s.WriteString(helpStyle.Render("Enter: confirm search | Esc: cancel | Type to search"))
-	} else {
-		help := "↑/↓: navigate | d: details | p: path | /: search | h: help | r: refresh | q: quit"
-		s.WriteString(helpStyle.Render(help))
-	}
-
-	return s.String()
+	return b.String()
 }
 
-func (m tuiModel) renderFileItem(file FileInfo, selected bool) string {
-	var icon, name, details string
+func (m tuiModel) renderEntry(e scan.Entry, selected bool) string {
+	name := sanitize(filepath.Base(e.Path))
+	if selected && m.showPath {
+		name = sanitize(e.Path)
+	}
 
-	// Better icons based on file type and extensions
-	if file.Type == "directory" {
-		icon = "📁"
-		name = dirStyle.Render(filepath.Base(file.Path))
+	var line string
+	if e.Type == scan.TypeDir {
+		line = "📁 " + dirStyle.Render(name)
 	} else {
-		// Choose icon based on file extension
-		ext := strings.ToLower(filepath.Ext(file.Path))
-		switch ext {
-		case ".go":
-			icon = "🐹"
-		case ".js", ".ts":
-			icon = "🟨"
-		case ".py":
-			icon = "🐍"
-		case ".md":
-			icon = "📝"
-		case ".json":
-			icon = "🔧"
-		case ".yml", ".yaml":
-			icon = "⚙️"
-		case ".txt":
-			icon = "📄"
-		case ".png", ".jpg", ".jpeg", ".gif":
-			icon = "🖼️"
-		default:
-			icon = "📄"
+		icon := fileIcon(e.Path)
+		if e.SearchHit {
+			icon = "🔍"
 		}
-		
-		name = fileStyle.Render(filepath.Base(file.Path))
-		if showSize || m.showDetails {
-			details = fmt.Sprintf(" (%s)", formatSize(file.Size))
+		line = icon + " " + fileStyle.Render(name)
+		if m.cfg.showSize || m.showDetails {
+			line += " (" + formatSize(e.Size) + ")"
 		}
 	}
-
-	// Search hit indicator overrides icon
-	if file.SearchHit {
-		icon = "🔍"
-	}
-
-	// Depth indentation
-	indent := strings.Repeat("  ", file.Depth)
-
-	// Show full path if requested
-	displayName := name
-	if m.showPath && selected {
-		displayName = fileStyle.Render(file.Path)
-	}
-
-	line := fmt.Sprintf("%s%s %s%s", indent, icon, displayName, details)
+	line = strings.Repeat("  ", min(e.Depth, maxIndent)) + line
 
 	if selected {
-		return selectedStyle.Render(line)
+		line = selectedStyle.Render(ansi.Strip(line))
 	}
-	return line
+	return m.fit(line)
 }
 
-func runTUI() error {
-	p := tea.NewProgram(
-		initialTUIModel(),
-		tea.WithAltScreen(),
-		tea.WithMouseCellMotion(),
-	)
+// fit truncates a rendered line to the terminal width so it never wraps.
+func (m tuiModel) fit(s string) string {
+	if m.width <= 0 {
+		return s
+	}
+	return ansi.Truncate(s, m.width, "…")
+}
 
-	_, err := p.Run()
-	return err
+// fileIcon picks an icon by extension. All icons are single code points
+// without variation selectors so terminals agree on their width.
+func fileIcon(path string) string {
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".go":
+		return "🐹"
+	case ".js", ".ts", ".jsx", ".tsx":
+		return "🟨"
+	case ".py":
+		return "🐍"
+	case ".md":
+		return "📝"
+	case ".json", ".yml", ".yaml", ".toml":
+		return "🔧"
+	case ".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp":
+		return "🎨"
+	default:
+		return "📄"
+	}
 }

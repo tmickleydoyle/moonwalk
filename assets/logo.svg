@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 200" width="640" height="200" role="img" aria-labelledby="title desc">
+  <title id="title">moonwalk</title>
+  <desc id="desc">A smiling moon in a fedora moonwalks up a staircase of folders toward the root directory.</desc>
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#160f36"/>
+      <stop offset="1" stop-color="#3a2a7d"/>
+    </linearGradient>
+    <radialGradient id="moon" cx="0.4" cy="0.35" r="0.7">
+      <stop offset="0" stop-color="#fff6c9"/>
+      <stop offset="1" stop-color="#ffd66b"/>
+    </radialGradient>
+    <clipPath id="card"><rect width="640" height="200" rx="24"/></clipPath>
+  </defs>
+
+  <g clip-path="url(#card)">
+    <rect width="640" height="200" fill="url(#sky)"/>
+
+    <!-- stars -->
+    <g fill="#ffffff">
+      <circle cx="34" cy="28" r="1.6" opacity="0.9"/>
+      <circle cx="150" cy="22" r="1.2" opacity="0.7"/>
+      <circle cx="205" cy="52" r="1.4" opacity="0.6"/>
+      <circle cx="300" cy="24" r="1.1" opacity="0.7"/>
+      <circle cx="420" cy="40" r="1.6" opacity="0.8"/>
+      <circle cx="520" cy="20" r="1.2" opacity="0.6"/>
+      <circle cx="600" cy="60" r="1.5" opacity="0.8"/>
+      <circle cx="560" cy="170" r="1.2" opacity="0.6"/>
+      <circle cx="16" cy="120" r="1.1" opacity="0.6"/>
+      <path d="M186 132 l2 6 6 2 -6 2 -2 6 -2 -6 -6 -2 6 -2 Z" opacity="0.85"/>
+      <path d="M600 112 l1.5 4.5 4.5 1.5 -4.5 1.5 -1.5 4.5 -1.5 -4.5 -4.5 -1.5 4.5 -1.5 Z" opacity="0.7"/>
+    </g>
+
+    <!-- staircase of folders up to the root -->
+    <path d="M24 160 q0 -4 4 -4 h9 l4 4 h17 q4 0 4 4 v16 q0 4 -4 4 h-30 q-4 0 -4 -4 Z" fill="#8be9fd"/><rect x="24" y="164" width="38" height="20" rx="4" fill="#8be9fd" opacity="0.85"/>
+    <path d="M68 138 q0 -4 4 -4 h9 l4 4 h17 q4 0 4 4 v16 q0 4 -4 4 h-30 q-4 0 -4 -4 Z" fill="#7fd1f0"/><rect x="68" y="142" width="38" height="20" rx="4" fill="#7fd1f0" opacity="0.85"/>
+    <path d="M112 116 q0 -4 4 -4 h9 l4 4 h17 q4 0 4 4 v16 q0 4 -4 4 h-30 q-4 0 -4 -4 Z" fill="#72b9e3"/><rect x="112" y="120" width="38" height="20" rx="4" fill="#72b9e3" opacity="0.85"/>
+    <rect x="154" y="80" width="40" height="34" rx="8" fill="#7D56F4" stroke="#b9a8ff" stroke-width="2"/>
+    <text x="174" y="105" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="24" font-weight="700" fill="#ffffff">/</text>
+
+    <!-- motion lines: gliding backwards -->
+    <g stroke="#b9a8ff" stroke-width="3" stroke-linecap="round" opacity="0.75">
+      <line x1="18" y1="78" x2="32" y2="78"/>
+      <line x1="12" y1="90" x2="30" y2="90"/>
+      <line x1="20" y1="102" x2="32" y2="102"/>
+    </g>
+
+    <!-- legs, white socks, shoes -->
+    <g stroke="#1b1534" stroke-width="4" stroke-linecap="round">
+      <line x1="76" y1="104" x2="72" y2="131"/>
+      <line x1="92" y1="104" x2="101" y2="127"/>
+    </g>
+    <circle cx="72" cy="129" r="2.6" fill="#ffffff"/>
+    <circle cx="100" cy="125" r="2.6" fill="#ffffff"/>
+    <ellipse cx="68" cy="133" rx="8" ry="3.5" fill="#1b1534"/>
+    <ellipse cx="105" cy="128" rx="7" ry="3.2" fill="#1b1534" transform="rotate(-25 105 128)"/>
+
+    <!-- the moon -->
+    <circle cx="84" cy="76" r="31" fill="url(#moon)"/>
+    <circle cx="99" cy="90" r="5" fill="#f2c14e" opacity="0.55"/>
+    <circle cx="66" cy="62" r="3.5" fill="#f2c14e" opacity="0.5"/>
+    <circle cx="104" cy="66" r="2.5" fill="#f2c14e" opacity="0.5"/>
+    <!-- face -->
+    <path d="M70 76 q4 -5 8 0" fill="none" stroke="#3b2a20" stroke-width="2.5" stroke-linecap="round"/>
+    <path d="M88 76 q4 -5 8 0" fill="none" stroke="#3b2a20" stroke-width="2.5" stroke-linecap="round"/>
+    <ellipse cx="68" cy="84" rx="4.5" ry="2.8" fill="#ff8fab" opacity="0.7"/>
+    <ellipse cx="98" cy="84" rx="4.5" ry="2.8" fill="#ff8fab" opacity="0.7"/>
+    <path d="M80 85 q3 4 6 0" fill="none" stroke="#3b2a20" stroke-width="2.2" stroke-linecap="round"/>
+
+    <!-- fedora -->
+    <g transform="rotate(-14 84 48)">
+      <path d="M68 50 q0 -18 16 -18 q16 0 16 18 Z" fill="#2b2156" stroke="#cfc6ff" stroke-width="1.6" stroke-linejoin="round"/>
+      <rect x="68.6" y="43" width="30.8" height="4" fill="#ffffff"/>
+      <ellipse cx="84" cy="50.5" rx="27" ry="5.5" fill="#2b2156" stroke="#cfc6ff" stroke-width="1.6"/>
+    </g>
+
+    <!-- wordmark -->
+    <text x="232" y="98" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="46" font-weight="700" letter-spacing="-0.5"><tspan fill="#ffe08a">moon</tspan><tspan fill="#b9a8ff">walk</tspan></text>
+    <text x="234" y="128" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="17" fill="#cfc6ff">every file from here back to /</text>
+    <text x="234" y="156" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="14" fill="#9d93c9"><tspan fill="#ffe08a">$</tspan> moonwalk -tui <tspan fill="#b9a8ff">▍</tspan></text>
+  </g>
+</svg>

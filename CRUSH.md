@@ -1,37 +1,22 @@
-# CRUSH.md - Moonwalk Project Guide
+# CRUSH.md - moonwalk agent guide
 
-## Build/Test Commands
+## Commands
 ```bash
-go build -o moonwalk .                    # Build binary
-go run main.go                           # Run from source
-go run main.go -tui                      # Run TUI mode from source
-go test ./...                           # Run all tests
-go test -v ./slide                      # Run single package tests
-go mod tidy                             # Clean dependencies
-go fmt ./...                            # Format code
-go vet ./...                            # Static analysis
+make build                  # ./moonwalk
+make test                   # go test -race ./...
+go test -run TestName ./slide
+make lint                   # golangci-lint v2
+make fuzz bench
 ```
 
-## Code Style Guidelines
+## Layout
+- `slide/`: public library; keep the `Slide` signature stable.
+- `internal/scan/`: shared scanner (entries, stats, search).
+- `main.go`, `output.go`: CLI. `tui.go`: Bubble Tea model.
 
-### Imports
-- Standard library first, then third-party, then local packages
-- Use blank line separation between groups
-- Avoid dot imports
-
-### Naming Conventions
-- Use camelCase for variables and functions
-- Use PascalCase for exported types and functions
-- Use ALL_CAPS for constants
-- Package names should be lowercase, single word
-
-### Types & Error Handling
-- Always handle errors explicitly, don't ignore them
-- Use structured types for complex data (FileInfo, Statistics)
-- Prefer composition over inheritance
-- Use interfaces for testability
-
-### Formatting
-- Use gofmt for consistent formatting
-- Line length should be reasonable (~100 chars)
-- Use meaningful variable names over comments
+## Style
+- Standard Go: gofmt/goimports, MixedCaps (including constants), small focused functions.
+- Return errors; don't log.Fatal outside main. Warnings go to stderr, never stdout.
+- Escape untrusted text (file names, contents) with `sanitize` before printing to a terminal.
+- Add table-driven tests. For the TUI, test `Update` and `View` directly.
+- Update CHANGELOG.md under Unreleased for user-visible changes.

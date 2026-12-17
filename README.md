@@ -1,208 +1,156 @@
-# MoonWalk: Walk to the root directory 🌙
+<p align="center">
+  <img src="assets/logo.svg" alt="moonwalk: every file from here back to /" width="640">
+</p>
 
-`moonwalk` recursively walks the working directory back to the root returning all files in the walk back. It now includes filtering, search, multiple output formats, an **interactive TUI mode**, and detailed statistics about files found in the walk.
+<p align="center">
+  <a href="https://github.com/tmickleydoyle/moonwalk/actions/workflows/ci.yml"><img src="https://github.com/tmickleydoyle/moonwalk/actions/workflows/ci.yml/badge.svg?branch=default" alt="CI"></a>
+  <a href="https://github.com/tmickleydoyle/moonwalk/releases"><img src="https://img.shields.io/github/v/release/tmickleydoyle/moonwalk?sort=semver" alt="Release"></a>
+  <a href="https://pkg.go.dev/github.com/tmickleydoyle/moonwalk/slide"><img src="https://pkg.go.dev/badge/github.com/tmickleydoyle/moonwalk/slide.svg" alt="Go Reference"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT"></a>
+</p>
 
-![MoonWalk Demo](https://img.shields.io/badge/TUI-Interactive-blue?style=for-the-badge)
-![Go Version](https://img.shields.io/badge/Go-1.15+-00ADD8?style=for-the-badge&logo=go)
+`moonwalk` lists the files in every directory from where you are up to the filesystem root. It answers "which config, `.env`, `go.mod` or `TODO` is in scope from here?" without a series of `ls ..` commands.
 
-## ✨ Features
+- **Walks up, not down:** the entries of the start directory, then its parent, and so on up to `/` (or `C:\`)
+- **Filter** by extension (`-ext go`, `-ext tar.gz`) and limit how far up to go (`-depth`)
+- **Search** file contents with matching lines. Streaming and binary-aware, and it never blocks on FIFOs or devices
+- **Output** as text, JSON or CSV, or as a summary
+- **Interactive TUI** with live filtering
+- A small Go library, [`slide`](https://pkg.go.dev/github.com/tmickleydoyle/moonwalk/slide), for building your own
 
-- 🚀 Walk from current directory or a specified path back to root
-- 🔍 Filter files by extension
-- 📝 Search for text within files
-- 📊 Multiple output formats (text, JSON, CSV)
-- 🖥️  **Interactive TUI mode with real-time navigation**
-- 📏 File size reporting
-- 📈 Statistics and summary information
-- 🎯 Control depth of directory traversal
+## Install
 
-## Examples
+Prebuilt binaries for Linux, macOS and Windows (amd64/arm64) are on the [releases page](https://github.com/tmickleydoyle/moonwalk/releases).
 
-## 🎮 Interactive TUI Mode
-
-Launch the beautiful terminal user interface:
-
-```bash
-$ moonwalk -tui
-```
-
-### TUI Features:
-- 📁 **Visual file browser** with file-type specific icons (🐹 Go, 🐍 Python, 🟨 JavaScript, etc.)
-- ⌨️  **Keyboard navigation** with arrow keys or vim-style (j/k)
-- 🔍 **Live search** - press `/` to filter files by name
-- 📊 **Toggle statistics** - press `d` to show/hide detailed info
-- 📁 **Path display** - press `p` to toggle current directory path
-- ❓ **Interactive help** - press `h` or `?` for command reference
-- 🔄 **Real-time refresh** - press `r` to rescan directory
-- 🎨 **Beautiful styling** with syntax highlighting
-- 📱 **Responsive design** that adapts to terminal size
-
-### TUI Keyboard Shortcuts:
-| Key | Action |
-|-----|--------|
-| `↑/↓` or `j/k` | Navigate up/down |
-| `g` / `G` | Go to top/bottom |
-| `/` | Enter search mode |
-| `d` | Toggle detailed statistics |
-| `p` | Toggle path display |
-| `h` or `?` | Toggle help |
-| `r` | Refresh/rescan files |
-| `q` or `Ctrl+C` | Quit |
-
-### Combine TUI with other options:
-
-```bash
-# TUI mode with Go files only
-$ moonwalk -tui -ext .go
-
-# TUI mode with content search
-$ moonwalk -tui -search "TODO"
-
-# TUI mode from specific directory
-$ moonwalk -tui -path /home/user/projects
-```
-
-## 📚 CLI Examples
-
-### Basic usage from the current directory
-
-```bash
-$ moonwalk
-```
-
-### Moonwalk from a specific directory
-
-```bash
-$ moonwalk -path /Users/tmickleydoyle/Desktop
-```
-
-_The path needs to be the absolute path to the working directory._
-
-### Filter by file extension
-
-```bash
-$ moonwalk -ext .go
-```
-
-### Search for text within files
-
-```bash
-$ moonwalk -search "import"
-```
-
-### Limit directory depth
-
-```bash
-$ moonwalk -depth 2
-```
-
-### Show file sizes
-
-```bash
-$ moonwalk -size
-```
-
-### Generate summary statistics
-
-```bash
-$ moonwalk -summary
-```
-
-### Output in different formats
-
-```bash
-$ moonwalk -format json
-$ moonwalk -format csv
-```
-
-### 🎯 Advanced combinations
-
-```bash
-# Search for Go functions with file sizes in JSON format
-$ moonwalk -path /Users/tmickleydoyle/Projects -ext .go -search "func" -size -format json
-
-# Get summary of Python files up to 3 levels deep
-$ moonwalk -ext .py -depth 3 -summary
-
-# Interactive TUI for JavaScript files with content search
-$ moonwalk -tui -ext .js -search "import"
-```
-
-## 📋 Example Output (Text Format)
-
-```text
-[Directory] "/Users/tmickleydoyle/Desktop"
-[File] "/Users/tmickleydoyle/Desktop/data.csv" (2.3 KB)
-[File] "/Users/tmickleydoyle/Desktop/data.json" (4.1 KB)
-[File] "/Users/tmickleydoyle/Desktop/filename.txt" (512 B)
-[File] "/Users/tmickleydoyle/Desktop/download.png" (2.5 MB)
-[Directory] "/Users/tmickleydoyle"
-[File] "/Users/tmickleydoyle/cohorts.json" (1.2 KB)
-[File] "/Users/tmickleydoyle/house_query.sql" (3.4 KB)
-[Directory] "/Users"
-[File] "/Users/setup.txt" (128 B)
-```
-
-## 📊 Example Output (Summary)
-
-```text
-Summary:
-Total Files: 8
-Total Directories: 3
-Total Size: 2.5 MB
-Average File Size: 320.0 KB
-Largest File: /Users/tmickleydoyle/Desktop/download.png (2.5 MB)
-
-File Extensions:
-.csv: 1 files
-.json: 2 files
-.txt: 2 files
-.png: 1 files
-.sql: 1 files
-.html: 1 files
-```
-
-## 🚀 Installation
-
-### Using Go Install
 ```bash
 go install github.com/tmickleydoyle/moonwalk@latest
 ```
 
-### From Source
+## Usage
+
 ```bash
-git clone https://github.com/tmickleydoyle/moonwalk.git
-cd moonwalk
-go build -o moonwalk .
+moonwalk                         # from the current directory to /
+moonwalk ~/src/app -depth 2      # start elsewhere; visit 2 parents
+moonwalk -ext go -size           # only .go files, with sizes
+moonwalk -search TODO            # files containing TODO, with line numbers
+moonwalk -summary                # counts, sizes, extensions
+moonwalk -format json | jq .     # machine-readable
+moonwalk -tui                    # browse interactively
 ```
 
-### Dependencies
-- Go 1.15 or higher
-- Terminal with color support (for best TUI experience)
+From `~/projects/moonapp` with `-depth 2 -size`:
 
-## 📖 Usage
-
-```
-Usage:
-  moonwalk [flags]
-
-Flags:
-  -path string       starting point directory
-  -ext string        filter files by extension (e.g., .go, .txt)
-  -search string     search for text within files
-  -format string     output format (text, json, csv) (default "text")
-  -size              show file sizes
-  -summary           show summary statistics
-  -depth int         maximum directory depth (-1 for unlimited) (default -1)
-  -tui               run in interactive TUI mode
+```text
+[File] /home/ada/projects/moonapp/README.md (1.8 KB)
+[File] /home/ada/projects/moonapp/go.mod (36 B)
+[Directory] /home/ada/projects/moonapp/internal
+[File] /home/ada/projects/moonapp/main.go (83 B)
+[Directory] /home/ada/projects/moonapp
+[File] /home/ada/projects/notes.md (29 B)
+[File] /home/ada/.bashrc (28 B)
+[Directory] /home/ada/projects
+[File] /home/ada/todo.txt (30 B)
 ```
 
-## 🤝 Contributing
+With `-search TODO`:
 
-Contributions are welcome! Please feel free to submit a Pull Request. For major changes, please open an issue first to discuss what you would like to change.
+```text
+[File] /home/ada/projects/moonapp/main.go
+   Matches for "TODO":
+   - Line 6: // TODO: add flags
+[File] /home/ada/projects/notes.md
+   Matches for "TODO":
+   - Line 2: - TODO: try moonwalk
+[File] /home/ada/todo.txt
+   Matches for "TODO":
+   - Line 2: TODO: renew passport
+```
 
-## 🙏 Acknowledgments
+Entries are listed per directory in name order; `depth` is 0 for the start directory, 1 for its parent, and so on. Directories that can't be read (such as permission-protected folders on macOS) are skipped with a warning on stderr, and the walk continues.
 
-- Built with [Bubble Tea](https://github.com/charmbracelet/bubbletea) for the TUI interface
-- Styled with [Lip Gloss](https://github.com/charmbracelet/lipgloss) for beautiful terminal output
-- Inspired by the need for better directory exploration tools
+### Flags
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `-path` | current directory | Start directory. May also be given as the first argument; flags can come before or after it. |
+| `-depth` | `-1` | Parents to visit: `0` = start directory only, `-1` = all the way to the root |
+| `-ext` | | Only files with this extension, case-insensitive, with or without the dot (`go`, `.GO`, `tar.gz`). Directories are always listed. |
+| `-search` | | Only files containing this text. Shows up to 5 matching lines per file, each clipped to 200 characters. |
+| `-format` | `text` | `text`, `json` or `csv` |
+| `-size` | | Show file sizes |
+| `-summary` | | Totals, largest file and extension counts instead of the listing (`text` or `json`) |
+| `-tui` | | Interactive browser |
+| `-version` | | Print the version |
+
+Exit codes: `0` success, `1` runtime error (for example, the start directory doesn't exist), `2` invalid usage. Colors are used only on a terminal and respect [`NO_COLOR`](https://no-color.org).
+
+### Search details
+
+- Only regular files are read, so symlinks, FIFOs, sockets and devices are never opened.
+- Files with a NUL byte in their first 8 KB are treated as binary and skipped, as git does.
+- Files are streamed line by line, so memory stays flat on large files. A line longer than 1 MiB ends the search of that file.
+- Matching is plain, case-sensitive substring search.
+
+### TUI
+
+| Key | Action |
+| --- | --- |
+| `↑`/`↓`, `j`/`k` | Move |
+| `PgUp`/`PgDn`, `g`/`G` | Page, top, bottom |
+| `/` | Filter by name as you type (`Enter` keeps the filter, `Esc` clears it) |
+| `d` | Toggle stats and sizes |
+| `p` | Toggle the full path of the selected entry |
+| `r` | Rescan |
+| `h`, `?` | Help |
+| `q`, `Ctrl+C` | Quit |
+
+### JSON
+
+```json
+[
+  {
+    "path": "/home/ada/projects/moonapp/main.go",
+    "type": "file",
+    "size": 83,
+    "modified_time": "2026-12-17T07:30:00-05:00",
+    "depth": 0,
+    "search_hit": true,
+    "matches": [{ "line": 6, "text": "// TODO: add flags" }]
+  }
+]
+```
+
+`type` is `file`, `directory`, `symlink` or `other`. With `-summary`, the output is an object with `total_files`, `total_directories`, `total_size_bytes`, `average_file_size_bytes`, `largest_file`, `largest_file_size_bytes`, `extension_count` and `search_matches`.
+
+## Library
+
+```go
+import (
+	"fmt"
+	"io/fs"
+	"os"
+
+	slide "github.com/tmickleydoyle/moonwalk/slide"
+)
+
+err := slide.Slide(".", func(path string, info os.FileInfo, depth int, err error) error {
+	if err != nil {
+		return nil // unreadable entry; keep walking
+	}
+	if info.Name() == "go.mod" {
+		fmt.Println("module root:", path)
+		return fs.SkipAll // stop at the nearest one
+	}
+	return nil
+}, "", -1)
+```
+
+Returning `fs.SkipDir` moves on to the parent directory, `fs.SkipAll` stops cleanly, and any other error stops the walk and is returned.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md). To report a security issue, see [SECURITY.md](SECURITY.md).
+
+## License
+
+[MIT](LICENSE) © Thomas Mickley-Doyle. Built with [Bubble Tea](https://github.com/charmbracelet/bubbletea) and [Lip Gloss](https://github.com/charmbracelet/lipgloss).
